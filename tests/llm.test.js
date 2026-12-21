@@ -42,8 +42,37 @@ describe('requestReview', () => {
   });
 
   it('throws an LLMError with the status on API errors', async () => {
-    mockFetch(new Response('rate limited', { status: 429 }));
-    await expect(requestReview([], options)).rejects.toThrow(/429/);
+    mockFetch(new Response('bad key', { status: 401 }));
+    await expect(requestReview([], options)).rejects.toThrow(/401/);
+  });
+
+  it('retries temporary errors and then succeeds', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('high demand', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }))
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const answer = await requestReview([], { ...options, retryDelayMs: 1 });
+
+    expect(answer).toBe('ok');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up after the retry limit', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response('busy', { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(requestReview([], { ...options, retries: 2, retryDelayMs: 1 })).rejects.toThrow(/503/);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry permanent errors', async () => {
+    const fetchMock = mockFetch(new Response('bad key', { status: 401 }));
+    await expect(requestReview([], { ...options, retryDelayMs: 1 })).rejects.toThrow(/401/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('throws when the response has no content', async () => {
