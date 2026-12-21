@@ -1,0 +1,7 @@
+export function calculateSubtotal(items) {
+  return items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+}
+
+export function formatPrice(amount) {
+  return `$${amount.toFixed(2)}`;
+}
