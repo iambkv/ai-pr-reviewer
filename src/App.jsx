@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { calculateSubtotal, formatPrice } from './cart.js';
+import { applyDiscount } from './coupon.js';
+import CouponForm from './CouponForm.jsx';
 
 const initialItems = [
   { id: 1, name: 'Notebook', price: 4.5, quantity: 2 },
@@ -9,6 +11,7 @@ const initialItems = [
 
 export default function App() {
   const [items, setItems] = useState(initialItems);
+  const [discountPercent, setDiscountPercent] = useState(0);
 
   function changeQuantity(id, change) {
     setItems((current) =>
@@ -21,6 +24,7 @@ export default function App() {
   }
 
   const subtotal = calculateSubtotal(items);
+  const total = applyDiscount(subtotal, discountPercent);
 
   return (
     <main className="app">
@@ -39,7 +43,9 @@ export default function App() {
           </li>
         ))}
       </ul>
-      <p className="total">Subtotal: {formatPrice(subtotal)}</p>
+      <p>Subtotal: {formatPrice(subtotal)}</p>
+      <CouponForm onApply={setDiscountPercent} />
+      <p className="total">Total: {formatPrice(total)}</p>
     </main>
   );
 }
