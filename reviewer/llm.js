@@ -49,10 +49,34 @@ export function buildMessages({ title, description, files }) {
   ];
 }
 
-export async function requestReview(messages, { apiKey, baseUrl, model }) {
-  let response;
-  try {
-    response = await fetch(`${baseUrl}/chat/completions`, {
+// Rate limits and "high demand" errors are usually temporary, so these are retried.
+const RETRYABLE_STATUSES = [429, 500, 502, 503, 504];
+
+async function postChatCompletion(url, request, { retries, retryDelayMs }) {
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, { ...request, signal: AbortSignal.timeout(90_000) });
+    } catch (error) {
+      throw new LLMError(`Could not reach the LLM API: ${error.message}`);
+    }
+
+    if (!RETRYABLE_STATUSES.includes(response.status) || attempt >= retries) return response;
+
+    const waitMs = retryDelayMs * 2 ** attempt;
+    console.log(`LLM API returned ${response.status}, retrying in ${waitMs / 1000}s...`);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
+// Calls any OpenAI-compatible /chat/completions endpoint and returns the raw text answer.
+export async function requestReview(
+  messages,
+  { apiKey, baseUrl, model, retries = 3, retryDelayMs = 5000 }
+) {
+  const response = await postChatCompletion(
+    `${baseUrl}/chat/completions`,
+    {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -64,11 +88,9 @@ export async function requestReview(messages, { apiKey, baseUrl, model }) {
         temperature: 0,
         response_format: { type: 'json_object' },
       }),
-      signal: AbortSignal.timeout(90_000),
-    });
-  } catch (error) {
-    throw new LLMError(`Could not reach the LLM API: ${error.message}`);
-  }
+    },
+    { retries, retryDelayMs }
+  );
 
   if (!response.ok) {
     const body = await response.text().catch(() => '');
